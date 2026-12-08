@@ -172,7 +172,12 @@
       try {
         let out;
         if (CFG.gateEndpoint) {
-          const r = await fetch(CFG.gateEndpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: entered }) });
+          // זמן המתנה: אם השער לא עונה, המסך לא נתקע על "פותח…"
+          const ctl = new AbortController();
+          const timer = setTimeout(() => ctl.abort(), 15000);
+          let r;
+          try { r = await fetch(CFG.gateEndpoint, { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: entered }) }); }
+          finally { clearTimeout(timer); }
           const j = await r.json().catch(() => ({}));
           out = r.ok && j.ok ? { ok: true, kind: 'ok', msg: j.msg || 'השער נפתח', det: j.det || '' } : { ok: false, kind: j.kind || 'bad', msg: j.msg || 'לא הצלחתי לפתוח', det: j.det || '' };
         } else {

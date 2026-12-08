@@ -66,6 +66,11 @@
         <p>לחיצה אחת פותחת את השער, ורשומה נכנסת ליומן.</p>
         <button class="btn" id="gate-open" type="button" style="min-height:64px;font-size:1.25rem;width:100%">פתח את השער עכשיו</button>
       </section>
+      <section class="card set" style="${h.settings.gateOff ? 'border:2px solid var(--c-red)' : ''}">
+        <h3>חיבור לשער</h3>
+        <p>${h.settings.gateOff ? 'השער <b>מנותק</b> מהאפליקציה. אף אחד לא יכול לפתוח אותו דרכה, גם לא אתה, עד שתחבר מחדש.' : 'השער <b>מחובר</b>. אם הוא נתקע, אפשר לנתק אותו מהאפליקציה לרגע, ולחבר מחדש בלחיצה.'}</p>
+        <button class="btn ${h.settings.gateOff ? 'btn--primary' : 'btn--ghost'}" type="button" data-gate-link="${h.settings.gateOff ? 'on' : 'off'}" style="width:100%">${h.settings.gateOff ? 'חבר מחדש את השער' : 'נתק את השער מהאפליקציה'}</button>
+      </section>
       <section class="card set" style="${h.settings.lockdown ? 'border:2px solid var(--c-red)' : ''}">
         <h3>נעילת חירום</h3>
         <p>${h.settings.lockdown ? 'כל הקודים של הנהגים חסומים עכשיו. רק אתה יכול לפתוח את השער.' : 'לחיצה אחת חוסמת את כל הקודים של הנהגים, אם קוד דלף או אם משהו נראה חשוד. אתה תמשיך לפתוח.'}</p>
@@ -119,6 +124,14 @@
       catch (err) { window.LazyApp.helpers.toast('לא הצלחתי להעתיק'); }
       return;
     }
+    const link = e.target.closest('[data-gate-link]');
+    if (link) {
+      const h = window.LazyApp.helpers;
+      const off = link.dataset.gateLink === 'off';
+      try { await h.saveSettings({ gateOff: off }); h.render(); h.toast(off ? 'השער נותק מהאפליקציה' : 'השער חובר מחדש'); }
+      catch (err) { h.toast('לא הצלחתי לשמור: ' + (err.message || err)); }
+      return;
+    }
     const lock = e.target.closest('[data-lockdown]');
     if (lock) {
       const h = window.LazyApp.helpers;
@@ -134,7 +147,13 @@
     try {
       if (CFG.gateEndpoint && CFG.supabaseUrl) {
         const jwt = await h.accessToken();
-        const res = await fetch(CFG.gateEndpoint, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (jwt || '') }, body: JSON.stringify({ manual: true }) });
+        // בלי זמן המתנה, כפתור יכול להישאר "פותח" לנצח אם הרשת תקועה
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 15000);
+        let res;
+        try { res = await fetch(CFG.gateEndpoint, { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (jwt || '') }, body: JSON.stringify({ manual: true }) }); }
+        catch (e2) { throw new Error(e2.name === 'AbortError' ? 'השער לא ענה תוך 15 שניות. בדוק את השער ונסה שוב' : 'אין חיבור לשער כרגע'); }
+        finally { clearTimeout(timer); }
         const out = await res.json().catch(() => ({}));
         if (!res.ok || !out.ok) throw new Error(out.det || out.msg || 'השער לא ענה');
         await h.save('log', { agentName: 'ישראל', result: 'נפתח', when: new Date().toISOString(), note: 'פתיחה ידנית' });
